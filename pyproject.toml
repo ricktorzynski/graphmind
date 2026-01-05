@@ -1,0 +1,92 @@
+[project]
+name = "graphmind"
+version = "0.1.0"
+description = "A full-stack agentic GraphRAG architecture for deep retrieval and multi-hop reasoning"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    # Core framework
+    "langchain>=0.1.0",
+    "langchain-community>=0.0.20",
+    "langgraph>=0.0.40",
+    "langsmith>=0.1.0",
+
+    # LLM providers
+    "litellm>=1.30.0",
+
+    # Neo4j
+    "neo4j>=5.15.0",
+
+    # Document processing
+    "pymupdf4llm>=0.0.5",
+    "chonkie>=0.1.0",
+
+    # NLP and embeddings
+    "spacy>=3.7.0",
+    "sentence-transformers>=2.3.0",
+
+    # Utilities
+    "python-dotenv>=1.0.0",
+    "pyyaml>=6.0",
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
+
+    # Fuzzy matching for entity resolution
+    "thefuzz>=0.20.0",
+    "python-levenshtein>=0.23.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.1.0",
+    "black>=23.12.0",
+    "ruff>=0.1.9",
+    "mypy>=1.8.0",
+    "ipython>=8.18.0",
+    "ipykernel>=6.28.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/graphrag"]
+
+[tool.black]
+line-length = 100
+target-version = ['py310']
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",  # pycodestyle errors
+    "W",  # pycodestyle warnings
+    "F",  # pyflakes
+    "I",  # isort
+    "B",  # flake8-bugbear
+    "C4", # flake8-comprehensions
+]
+ignore = [
+    "E501", # line too long (handled by black)
+    "B008", # do not perform function calls in argument defaults
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --cov=src --cov-report=term-missing"
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true

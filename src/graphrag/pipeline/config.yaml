@@ -1,0 +1,250 @@
+# GraphMind Pipeline Configuration
+
+# Neo4j Database Configuration
+neo4j:
+  uri: ${NEO4J_URI:bolt://localhost:7687}
+  username: ${NEO4J_USERNAME:neo4j}
+  password: ${NEO4J_PASSWORD}
+  database: ${NEO4J_DATABASE:neo4j}
+
+  # Index names
+  vector_index_name: fact_embeddings
+  fulltext_index_name: fact_keywords
+
+# LLM Configuration
+llm:
+  provider: litellm
+  model: claude-sonnet-4-20250514  # Using Claude Sonnet 4
+  temperature: 0.0
+  max_tokens: 4096
+
+  # For extraction tasks (lower temperature for consistency)
+  extraction:
+    temperature: 0.0
+    max_tokens: 4096
+
+  # For reasoning tasks
+  reasoning:
+    temperature: 0.3
+    max_tokens: 8000
+
+# Embedding Configuration
+embeddings:
+  model: sentence-transformers/all-MiniLM-L6-v2
+  dimensions: 384  # all-MiniLM-L6-v2 produces 384-dim embeddings
+  batch_size: 32
+
+# Document Processing - Chunking
+chunking:
+  strategy: semantic  # Use Chonkie for semantic chunking
+  chunk_size: 1000
+  chunk_overlap: 200
+  respect_sentence_boundaries: true
+  min_chunk_size: 100
+  max_chunk_size: 2000
+
+# Entity Extraction
+entity_extraction:
+  # Entities to extract
+  entity_types:
+    - PERSON
+    - ORGANIZATION
+    - LOCATION
+    - PRODUCT
+    - CONCEPT
+    - DATE
+    - QUANTITY
+
+  # Extraction prompt template
+  prompt: |
+    Extract all named entities from the following text.
+    Identify: people, organizations, locations, products, concepts, dates, and quantities.
+
+    Text: {text}
+
+    Return a JSON object with format:
+    {{
+      "entities": [
+        {{"text": "entity name", "type": "ENTITY_TYPE", "context": "brief context"}}
+      ]
+    }}
+
+# Atomic Facts Extraction
+atomic_facts:
+  # Maximum facts per chunk
+  max_facts_per_chunk: 10
+
+  # Extraction prompt template
+  prompt: |
+    Extract atomic facts from the following text.
+    Atomic facts are the smallest indivisible units of information.
+
+    Text: {text}
+
+    Return a JSON object with format:
+    {{
+      "atomic_facts": [
+        {{
+          "key_elements": ["Element1", "Element2"],
+          "atomic_fact": "Element1 has relationship with Element2."
+        }}
+      ]
+    }}
+
+# Entity Resolution (Deduplication)
+entity_resolution:
+  # Use fuzzy matching for entity deduplication
+  enabled: true
+
+  # Similarity threshold (0.0-1.0)
+  # Higher = stricter matching (fewer merges)
+  similarity_threshold: 0.95
+
+  # Use semantic similarity in addition to string matching
+  use_semantic_similarity: true
+
+  # Methods: levenshtein, jaro_winkler, cosine
+  string_similarity_method: levenshtein
+
+# Vector Indexing
+vector_indexing:
+  # Vector index configuration for Neo4j
+  similarity_function: cosine  # cosine, euclidean, or dot_product
+  dimensions: 1024
+
+  # Batch size for embedding generation
+  batch_size: 100
+
+# Query Routing Configuration
+routing:
+  # Enable intelligent routing
+  enabled: true
+
+  # Complexity classification prompt
+  classification_prompt: |
+    Analyze this question and classify its complexity:
+
+    Question: {question}
+
+    Criteria:
+    - SIMPLE: Single fact lookup, direct entity query (e.g., "What is X?", "Define Y")
+    - COMPLEX: Multi-hop reasoning, comparative analysis, causal relationships
+      (e.g., "How does X relate to Y?", "What causes Z?", "Compare A and B")
+
+    Respond with ONLY a JSON object: {{"complexity": "simple"}} or {{"complexity": "complex"}}
+
+  # Confidence thresholds
+  simple_confidence_threshold: 0.7  # Min score for fast path
+  complex_confidence_threshold: 0.5  # Min score before expanding search
+
+# Retrieval Configuration - Fast Path (Hybrid)
+hybrid_retrieval:
+  # Vector search parameters
+  vector_search:
+    top_k: 5
+    min_score: 0.5
+
+  # Keyword search parameters
+  keyword_search:
+    top_k: 5
+    min_score: 0.3
+
+  # Result merging
+  merge_strategy: weighted  # weighted, union, or intersection
+  vector_weight: 0.7
+  keyword_weight: 0.3
+
+  # Reranking
+  rerank: true
+  rerank_top_k: 10
+
+# Retrieval Configuration - Agentic Path (GraphReader)
+graph_reader:
+  # Maximum number of hops in graph traversal
+  max_hops: 5
+
+  # Initial discovery
+  initial_discovery:
+    top_k: 5
+    min_score: 0.7
+
+  # Hop traversal
+  hop_traversal:
+    # Max neighbors to explore per hop
+    max_neighbors: 10
+
+    # Prevent cycles
+    track_visited: true
+
+  # Evaluation criteria
+  evaluation:
+    # Minimum facts needed before evaluation
+    min_facts: 3
+
+    # Evaluation prompt
+    prompt: |
+      Original Question: {question}
+
+      Current Facts: {facts}
+
+      Hop Count: {hop_count}/{max_hops}
+
+      Is the question answered?
+      1. 'sufficient': Answer is complete with current facts
+      2. 'hop_more': Need more related facts (continue traversal)
+      3. 'deepdive': Need a new line of questioning
+
+      Respond with ONLY a JSON object: {{"evaluation": "sufficient", "reasoning": "brief explanation"}}
+
+  # Answer synthesis
+  synthesis:
+    prompt: |
+      Question: {question}
+
+      Gathered Facts:
+      {facts}
+
+      Based on these facts, provide a comprehensive answer to the question.
+      - Be specific and cite which facts you used
+      - If facts are contradictory, note the contradiction
+      - If information is incomplete, acknowledge limitations
+
+# Fallback Configuration
+fallback:
+  # Enable graceful degradation
+  enabled: true
+
+  # Retry configuration
+  max_retries: 3
+  retry_delay: 1  # seconds
+
+# Logging and Observability
+logging:
+  level: ${LOG_LEVEL:INFO}
+
+  # Log to file
+  file:
+    enabled: true
+    path: logs/graphmind.log
+    rotation: daily
+    retention: 7  # days
+
+  # LangSmith integration
+  langsmith:
+    enabled: ${LANGCHAIN_TRACING_V2:false}
+    project: ${LANGCHAIN_PROJECT:graphmind}
+
+# Performance
+performance:
+  # Connection pool sizes
+  neo4j_pool_size: 50
+
+  # Timeouts (seconds)
+  query_timeout: 30
+  llm_timeout: 60
+
+  # Caching
+  cache:
+    enabled: true
+    ttl: 3600  # seconds (1 hour)
+    max_size: 1000  # entries

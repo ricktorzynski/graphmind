@@ -1,0 +1,118 @@
+services:
+  # Neo4j Graph Database
+  neo4j:
+    image: neo4j:5.15-community
+    container_name: graphmind-neo4j
+    ports:
+      - "7474:7474"  # HTTP
+      - "7687:7687"  # Bolt
+    environment:
+      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:-graphmind123}
+      - NEO4J_PLUGINS=["apoc"]
+      - NEO4J_dbms_security_procedures_unrestricted=apoc.*
+      - NEO4J_dbms_memory_heap_initial__size=512m
+      - NEO4J_dbms_memory_heap_max__size=2G
+      - NEO4J_dbms_memory_pagecache_size=512m
+      # Enable vector index support
+      - NEO4J_db_tx__log_rotation_retention__policy=1 days
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+      - neo4j_import:/var/lib/neo4j/import
+      - neo4j_plugins:/plugins
+    networks:
+      - graphmind-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # GraphMind Application
+  graphmind:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: graphmind-app
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    environment:
+      # Neo4j configuration
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USERNAME=neo4j
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-graphmind123}
+      - NEO4J_DATABASE=neo4j
+
+      # LLM configuration (using host Ollama)
+      # host.docker.internal resolves to host machine on Docker Desktop
+      # On Linux, use: --add-host=host.docker.internal:host-gateway
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - LITELLM_MODEL=ollama/mistral
+
+      # Embedding configuration
+      - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      - EMBEDDING_DIMENSIONS=1024
+
+      # LangSmith (optional)
+      - LANGCHAIN_TRACING_V2=${LANGCHAIN_TRACING_V2:-false}
+      - LANGCHAIN_API_KEY=${LANGCHAIN_API_KEY:-}
+      - LANGCHAIN_PROJECT=graphmind
+
+      # Application settings
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./src:/app/src  # Mount source for development
+    networks:
+      - graphmind-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # For Linux to access host services
+    command: tail -f /dev/null  # Keep container running for development
+    # For running specific commands:
+    # command: python scripts/setup_neo4j.py
+
+  # Optional: Jupyter Notebook for development
+  jupyter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: graphmind-jupyter
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    ports:
+      - "8888:8888"
+    environment:
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USERNAME=neo4j
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-graphmind123}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - LITELLM_MODEL=ollama/mistral
+    volumes:
+      - ./notebooks:/app/notebooks
+      - ./data:/app/data
+      - ./src:/app/src
+    networks:
+      - graphmind-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # For Linux to access host services
+    command: jupyter notebook --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password=''
+    profiles:
+      - dev  # Only start with: docker-compose --profile dev up
+
+volumes:
+  neo4j_data:
+    driver: local
+  neo4j_logs:
+    driver: local
+  neo4j_import:
+    driver: local
+  neo4j_plugins:
+    driver: local
+
+networks:
+  graphmind-network:
+    driver: bridge
